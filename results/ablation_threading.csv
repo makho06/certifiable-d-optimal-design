@@ -1,0 +1,17 @@
+solver,instance,config,mode,status,nodes,nodes_per_second,time_s
+dopt_knap,iid_p120_d40_s1.txt,bf=0.1,threaded,Optimal,24779,101961,0.243024
+dopt_knap,iid_p120_d40_s1.txt,bf=0.1,no-thread,Optimal,24779,8376.98,2.95799
+dopt_knap,iid_p120_d40_s1.txt,bf=0.2,threaded,TimeLimit,6315548,105259,60.0001
+dopt_knap,iid_p120_d40_s1.txt,bf=0.2,no-thread,TimeLimit,519942,8665.66,60.0003
+fair_dopt,iid_p120_d40_s1.txt,card=8,threaded,Optimal,22655,72383.9,0.312984
+fair_dopt,iid_p120_d40_s1.txt,card=8,no-thread,Optimal,22655,17633.4,1.28478
+fair_dopt,iid_p120_d40_s1.txt,card=12,threaded,Optimal,2779855,77984.1,35.6464
+fair_dopt,iid_p120_d40_s1.txt,card=12,no-thread,TimeLimit,1261423,21023.6,60.0003
+dopt_knap,iid_p120_d40_s2.txt,bf=0.1,threaded,Optimal,12395,88386,0.140237
+dopt_knap,iid_p120_d40_s2.txt,bf=0.1,no-thread,Optimal,12395,7928.07,1.56343
+dopt_knap,iid_p120_d40_s2.txt,bf=0.2,threaded,TimeLimit,6081253,101354,60.0002
+dopt_knap,iid_p120_d40_s2.txt,bf=0.2,no-thread,TimeLimit,346791,5779.75,60.001
+fair_dopt,iid_p120_d40_s2.txt,card=8,threaded,Optimal,8291,31685.8,0.261663
+fair_dopt,iid_p120_d40_s2.txt,card=8,no-thread,Optimal,8291,12306.1,0.673733
+fair_dopt,iid_p120_d40_s2.txt,card=12,threaded,Optimal,401279,32686.5,12.2766
+fair_dopt,iid_p120_d40_s2.txt,card=12,no-thread,Optimal,401279,8324.99,48.2017

@@ -1,0 +1,1 @@
+iid_p60_d60_s1.txt iid_p60_d60_s2.txt iid_p60_d60_s3.txt iid_p80_d60_s1.txt iid_p80_d60_s2.txt iid_p80_d60_s3.txt iid_p80_d80_s1.txt iid_p80_d80_s2.txt iid_p80_d80_s3.txt spatial_p60_d60_s1.txt spatial_p60_d60_s2.txt spatial_p60_d60_s3.txt spatial_p80_d60_s1.txt spatial_p80_d60_s2.txt spatial_p80_d60_s3.txt spatial_p80_d80_s1.txt spatial_p80_d80_s2.txt spatial_p80_d80_s3.txt

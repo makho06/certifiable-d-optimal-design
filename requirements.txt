@@ -1,0 +1,7 @@
+# Python 3.10 or later; tested with these versions:
+numpy==2.5.5
+pandas==2.2.3
+scikit-learn==1.6.1   # logistic regression; k-means strata in the matroid experiments
+scipy==1.15.3
+statsmodels==0.14.4   # California Gamma appendix
+matplotlib==3.10.0    # figures/regenerate_figures.py

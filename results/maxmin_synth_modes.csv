@@ -1,0 +1,9 @@
+instance,G,k,eff_dopt,eff_scipsdp,match,dopt_nodes,dopt_time,dopt_status,dopt_opt_gap_pct,scipsdp_nodes,scipsdp_time,scipsdp_solved,greedy_gap_pct,greedy_time,data_source,instance_type,instance_label
+iid_p18_d8_s1.txt,4,6,7.5592,7.5592,True,241,0.0013374,Optimal,0.0,13,0.195,True,15.6533,0.0001102,unknown,unknown,unknown result (iid_p18_d8_s1.txt)
+iid_p18_d8_s1.txt,4,8,9.01,9.01,True,453,0.0028797,Optimal,2.02012e-14,17,0.264,True,10.8465,0.0001495,unknown,unknown,unknown result (iid_p18_d8_s1.txt)
+iid_p20_d10_s1.txt,4,6,7.5137,7.5137,True,397,0.0023355,Optimal,0.0,14,0.267,True,12.5525,0.0001439,unknown,unknown,unknown result (iid_p20_d10_s1.txt)
+iid_p20_d10_s1.txt,4,8,9.445,9.445,True,659,0.0046732,Optimal,1.9777e-14,7,0.249,True,1.97624,0.0001917,unknown,unknown,unknown result (iid_p20_d10_s1.txt)
+spatial_p20_d10_s1.txt,4,6,1.6418,1.6418,True,459,0.0024398,Optimal,0.0,63,1.265,True,0.0,0.0001454,unknown,unknown,unknown result (spatial_p20_d10_s1.txt)
+spatial_p20_d10_s1.txt,4,8,1.8307,1.8307,True,1443,0.0089355,Optimal,0.0,55,1.116,True,2.02964,0.0001876,unknown,unknown,unknown result (spatial_p20_d10_s1.txt)
+iid_p30_d12_s1.txt,4,6,7.4383,7.4383,True,4737,0.0325045,Optimal,0.0,351,5.992,True,9.31645,0.0003135,unknown,unknown,unknown result (iid_p30_d12_s1.txt)
+iid_p30_d12_s1.txt,4,8,10.0297,10.0297,True,16629,0.102176,Optimal,0.0,128,2.239,True,4.53782,0.0002724,unknown,unknown,unknown result (iid_p30_d12_s1.txt)

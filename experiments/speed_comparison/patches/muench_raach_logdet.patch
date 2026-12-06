@@ -1,0 +1,173 @@
+diff --git a/main.cpp b/main.cpp
+index 15858da..6ecd6e6 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -20,12 +20,15 @@ by Sabine Münch and Stephen Raach
+ #include "LEEPSolver.h"
+ #include "LEEPCRSolver.h"
+ #include "LEgSolver.h"
++#include "logdet_objective.h"  // ADDED
+ 
+ 
+ 
+ int main(int argc, char* argv[]) {
+-    if (argc != 4) {
+-        std::cerr << "Usage: " << argv[0] << "<knapsack capacity> <objective_function_type> <solver_type>" << std::endl;
++    // ADDED: objective 3 = log-det (plain oracle), 4 = log-det (cached oracle);
++    // these take two extra arguments: <instance file> <time limit seconds>.
++    if (argc != 4 && argc != 6) {
++        std::cerr << "Usage: " << argv[0] << "<knapsack capacity> <objective_function_type> <solver_type> [instance time_limit]" << std::endl;
+         return 1;
+     }
+ 
+@@ -90,6 +93,11 @@ int main(int argc, char* argv[]) {
+         solver->f = f3;
+         loadData = loadData_f3;
+     }
++    else if ((objective_type == 3 || objective_type == 4) && argc == 6) { // ADDED
++        solver->f = (objective_type == 3) ? f4 : f5;
++        const std::string inst = argv[4];
++        loadData = [inst]() { ld::load(inst); };
++    }
+     else {
+         std::cerr << "unknown objective function: " << objective_type << std::endl;
+         return 1;
+@@ -106,7 +114,7 @@ int main(int argc, char* argv[]) {
+ 
+ 
+     // time measurement and time limit
+-    auto time_limit = std::chrono::seconds(3600); //time limit one hour
++    auto time_limit = std::chrono::seconds(argc == 6 ? std::stoi(argv[5]) : 3600); //time limit one hour (ADDED: optional override)
+     startzeit = std::chrono::high_resolution_clock::now();
+     end_time_limit = startzeit + time_limit;
+ 
+@@ -118,6 +126,7 @@ int main(int argc, char* argv[]) {
+     
+     // print result
+     std::cout << "optimal solution value: " << best_solution << " " << "running time: " << runtime.count() << " " << "considered nodes: " << solver->counter << std::endl;
++    std::cout << "timed_out: " << ((endzeit > end_time_limit || best_solution < 0) ? 1 : 0) << std::endl;  // ADDED
+ 
+     return 0;
+ }
+diff --git a/logdet_objective.h b/logdet_objective.h
+new file mode 100644
+index 0000000..7685537
+--- /dev/null
++++ b/logdet_objective.h
+@@ -0,0 +1,116 @@
++// ADDED: D-optimal log-det oracle (not part of the original Münch & Raach code).
++// D-optimal design objective  f(X) = logdet( eps*I + sum_{i in X} a_i a_i^T / sigma_i^2 )
++// read from the D-opt instance format ("p d" / "eps" / rows "cost sigma2 a[0..d-1]"); the cost column
++// must already be integer (the solver stores weights as int). f(empty) = d*log(eps) = 0 for eps = 1.
++//   f4  plain:  Cholesky of M(X) from scratch on every call, O(|X| d^2 + d^3).
++//   f5  cached: remembers M(Y)^{-1} for recently seen sets Y (LRU of 64). A call on Y+{c} with Y cached
++//               costs O(d^2) (matrix determinant lemma); a newly needed base Y+{c} is derived from Y by one
++//               Sherman-Morrison update, O(d^2). Same per-node work as the cached oracle given to Hao et al.
++#pragma once
++#include <cmath>
++#include <deque>
++#include <fstream>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
++#include "Load.h"
++
++namespace ld {
++inline int p = 0, d = 0;
++inline double eps = 1.0;
++inline std::vector<double> sigma2;
++inline std::vector<std::vector<double>> a;
++
++inline void load(const std::string& path) {
++    std::ifstream f(path);
++    if (!f) throw std::runtime_error("cannot open " + path);
++    std::vector<double> tok; std::string line;
++    while (std::getline(f, line)) {
++        auto h = line.find('#'); if (h != std::string::npos) line = line.substr(0, h);
++        std::istringstream ss(line); double v; while (ss >> v) tok.push_back(v);
++    }
++    size_t k = 0; auto nx = [&]() { if (k >= tok.size()) throw std::runtime_error("truncated"); return tok[k++]; };
++    p = (int)nx(); d = (int)nx(); eps = nx();
++    sigma2.assign(p, 1.0); a.assign(p, std::vector<double>(d));
++    weights.clear();
++    for (int i = 0; i < p; ++i) {
++        weights.push_back((int)std::llround(nx())); sigma2[i] = nx();
++        for (int r = 0; r < d; ++r) a[i][r] = nx();
++    }
++}
++
++inline double logdet_scratch(const std::vector<int>& X, std::vector<double>* inv = nullptr) {
++    std::vector<double> M((size_t)d * d, 0.0), L((size_t)d * d, 0.0);
++    for (int r = 0; r < d; ++r) M[(size_t)r * d + r] = eps;
++    for (int i : X) { const double w = 1.0 / sigma2[i];
++        for (int r = 0; r < d; ++r) for (int c = 0; c < d; ++c) M[(size_t)r * d + c] += w * a[i][r] * a[i][c]; }
++    double s = 0.0;
++    for (int i = 0; i < d; ++i) for (int j = 0; j <= i; ++j) {
++        double v = M[(size_t)i * d + j];
++        for (int t = 0; t < j; ++t) v -= L[(size_t)i * d + t] * L[(size_t)j * d + t];
++        if (i == j) { L[(size_t)i * d + i] = std::sqrt(v); s += std::log(L[(size_t)i * d + i]); }
++        else L[(size_t)i * d + j] = v / L[(size_t)j * d + j];
++    }
++    if (inv) {                                   // M^{-1} column by column from L
++        inv->assign((size_t)d * d, 0.0);
++        std::vector<double> y(d), x(d);
++        for (int col = 0; col < d; ++col) {
++            for (int i = 0; i < d; ++i) { double v = (i == col); for (int t = 0; t < i; ++t) v -= L[(size_t)i * d + t] * y[t]; y[i] = v / L[(size_t)i * d + i]; }
++            for (int i = d - 1; i >= 0; --i) { double v = y[i]; for (int t = i + 1; t < d; ++t) v -= L[(size_t)t * d + i] * x[t]; x[i] = v / L[(size_t)i * d + i]; }
++            for (int r = 0; r < d; ++r) (*inv)[(size_t)r * d + col] = x[r];
++        }
++    }
++    return 2.0 * s;
++}
++
++struct Base { std::vector<int> set; std::vector<double> Ninv; double logdet; };
++inline std::deque<Base> cache;                  // most recent at front
++
++inline const Base* find(const std::vector<int>& X, size_t len) {
++    for (const Base& b : cache)
++        if (b.set.size() == len && std::equal(b.set.begin(), b.set.end(), X.begin())) return &b;
++    return nullptr;
++}
++inline double quad(const std::vector<double>& N, int c) {
++    double q = 0.0;
++    for (int r = 0; r < d; ++r) { double s = 0.0; for (int k = 0; k < d; ++k) s += N[(size_t)r * d + k] * a[c][k]; q += a[c][r] * s; }
++    return q / sigma2[c];
++}
++inline const Base& make_base(const std::vector<int>& X) {   // M(X)^{-1}, from parent by SM if cached
++    Base nb; nb.set = X;
++    const Base* par = X.empty() ? nullptr : find(X, X.size() - 1);
++    if (par) {
++        const int c = X.back();
++        const double invSig = 1.0 / std::sqrt(sigma2[c]);
++        std::vector<double> w(d), g(d);
++        for (int r = 0; r < d; ++r) w[r] = a[c][r] * invSig;
++        for (int r = 0; r < d; ++r) { double s = 0.0; for (int k = 0; k < d; ++k) s += par->Ninv[(size_t)r * d + k] * w[k]; g[r] = s; }
++        double wg = 0.0; for (int r = 0; r < d; ++r) wg += w[r] * g[r];
++        nb.Ninv = par->Ninv; const double invDen = 1.0 / (1.0 + wg);
++        for (int r = 0; r < d; ++r) for (int k = 0; k < d; ++k) nb.Ninv[(size_t)r * d + k] -= g[r] * g[k] * invDen;
++        nb.logdet = par->logdet + std::log1p(wg);
++    } else {
++        nb.logdet = logdet_scratch(X, &nb.Ninv);
++    }
++    cache.push_front(std::move(nb));
++    if (cache.size() > 64) cache.pop_back();
++    return cache.front();
++}
++}  // namespace ld
++
++// f4: plain oracle (from scratch)
++inline float f4(const std::vector<int>& X) { return (float)ld::logdet_scratch(X); }
++
++// f5: cached oracle
++inline float f5(const std::vector<int>& X) {
++    if (X.empty()) return (float)(ld::d * std::log(ld::eps));
++    if (const ld::Base* b = ld::find(X, X.size())) return (float)b->logdet;
++    const size_t n = X.size();
++    const ld::Base* par = ld::find(X, n - 1);
++    if (!par) {                                   // build the parent base (O(d^3) only if its own parent is missing)
++        std::vector<int> P(X.begin(), X.end() - 1);
++        par = &ld::make_base(P);
++    }
++    return (float)(par->logdet + std::log1p(ld::quad(par->Ninv, X.back())));
++}

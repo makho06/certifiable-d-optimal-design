@@ -1,0 +1,16 @@
+# built by build.sh / build.bat
+*.exe
+*.o
+*.obj
+__pycache__/
+*.pyc
+# written by the drivers
+experiments/results/
+experiments/dopt_fair/california_instances/
+experiments/dopt_fair/california_gamma_instances/
+experiments/dopt_fair/intel_*_instances/_regenerated/
+experiments/dopt_fair/intel_*_instances/mat_*.mat
+experiments/dopt/instances/real/
+experiments/speed_comparison/third_party/
+experiments/speed_comparison/build/
+experiments/speed_comparison/instances_int/

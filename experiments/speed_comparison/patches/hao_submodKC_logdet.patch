@@ -1,0 +1,219 @@
+diff --git a/src/algorithm/submodKC.hpp b/src/algorithm/submodKC.hpp
+index efd5fb3..559f1d7 100644
+--- a/src/algorithm/submodKC.hpp
++++ b/src/algorithm/submodKC.hpp
+@@ -221,6 +221,7 @@ class SubmodKC {
+         }
+         std::cout << "searched nodes: " << search_nodes << '\n';
+         std::cout << "running time: " << (double)running_timer.stop().count() / 1e9 << "s\n";
++        std::cout << "early_stop: " << (early_stop ? 1 : 0) << std::endl;  // ADDED
+         return best_val;
+     }
+ 
+diff --git a/src/submodKC.cpp b/src/submodKC.cpp
+index 1ce9ca8..6a484a6 100644
+--- a/src/submodKC.cpp
++++ b/src/submodKC.cpp
+@@ -4,14 +4,17 @@
+ 
+ #include "algorithm/submodKC.hpp"
+ #include "structures/submod_function.hpp"
++#include "structures/logdet_function.hpp"  // ADDED
+ #include "utils/args.hpp"
+ #include "utils/data.hpp"
+ #include "test/test_BFSTC.hpp"
+ 
+ template <typename T>
+-void run(T submod_func) {
++void run(T submod_func, std::vector<Weight> file_weights = {}) {
+     std::vector<Weight> weights;
+-    switch (args::weight_type) {
++    if (!file_weights.empty()) {  // ADDED: weights from the instance file
++        weights = std::move(file_weights);
++    } else switch (args::weight_type) {
+         case args::WeightType::UNIT:
+             weights = utils::unit_weight(submod_func.max_index);
+             break;
+@@ -64,6 +67,14 @@ int main(int argc, char** argv) {
+             case args::SubmodFuncType::COV:
+                 run(utils::COV_read_from(args::input_file));
+                 break;
++            case args::SubmodFuncType::LOGDET:     // ADDED
++            case args::SubmodFuncType::LOGDETQ: {
++                LogdetData D = LOGDET_read_from(args::input_file);
++                std::vector<Weight> w(D.cost.begin(), D.cost.end());
++                if (args::submod_func_type == args::SubmodFuncType::LOGDET) run(LOGDETFunction(std::move(D)), std::move(w));
++                else run(LOGDETQFunction(std::move(D)), std::move(w));
++                break;
++            }
+             default:
+                 throw std::runtime_error("Invalid submod function type");
+         }
+diff --git a/src/utils/args.hpp b/src/utils/args.hpp
+index fdeb197..c4d5d86 100644
+--- a/src/utils/args.hpp
++++ b/src/utils/args.hpp
+@@ -23,6 +23,8 @@ enum class SubmodFuncType : std::uint8_t {
+     INF,
+     LOC,
+     COV,
++    LOGDET,   // ADDED: D-optimal log-det, inverse cached
++    LOGDETQ,  // ADDED: D-optimal log-det, inverse + all quadratic forms cached
+ };
+ inline SubmodFuncType submod_func_type = SubmodFuncType::DOM;
+ 
+@@ -121,6 +123,10 @@ void seq_submod_parse_args(int argc, char** argv) {
+                 submod_func_type = SubmodFuncType::LOC;
+             } else if (value == "cov") {
+                 submod_func_type = SubmodFuncType::COV;
++            } else if (value == "logdet") {
++                submod_func_type = SubmodFuncType::LOGDET;
++            } else if (value == "logdetq") {
++                submod_func_type = SubmodFuncType::LOGDETQ;
+             } else {
+                 throw std::runtime_error("Invalid submod function type");
+             }
+diff --git a/src/structures/logdet_function.hpp b/src/structures/logdet_function.hpp
+new file mode 100644
+index 0000000..b404ab5
+--- /dev/null
++++ b/src/structures/logdet_function.hpp
+@@ -0,0 +1,138 @@
++#pragma once
++// ADDED: D-optimal log-det oracle (not part of the original submodKC code).
++// D-optimal design oracle:  f(S) = logdet( eps*I + sum_{i in S} a_i a_i^T / sigma_i^2 ),
++// read from the D-opt instance format ("p d" / "eps" / rows "cost sigma2 a[0..d-1]").
++// The cost column is returned as the knapsack weights.
++//
++//   LOGDETFunction   cache = M(S)^{-1}; update_cache is one Sherman-Morrison update, O(d^2);
++//                    eval_margin computes log(1 + a_i^T M^{-1} a_i / sigma_i^2), O(d^2) per call.
++//   LOGDETQFunction  cache = M(S)^{-1} plus q_i = a_i^T M^{-1} a_i for every item ("threaded");
++//                    update_cache is O(d^2 + p d); eval_margin is O(1).
++#include <cmath>
++#include <fstream>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "structures/submod_function.hpp"
++
++struct LogdetData {
++    int p = 0, d = 0;
++    double eps = 1.0;
++    std::vector<double> sigma2, cost;
++    std::vector<std::vector<double>> a;
++};
++
++inline LogdetData LOGDET_read_from(const std::string& path) {
++    std::ifstream f(path);
++    if (!f) throw std::runtime_error("cannot open " + path);
++    std::vector<double> tok;
++    std::string line;
++    while (std::getline(f, line)) {
++        auto h = line.find('#');
++        if (h != std::string::npos) line = line.substr(0, h);
++        std::istringstream ss(line);
++        double v;
++        while (ss >> v) tok.push_back(v);
++    }
++    size_t k = 0;
++    auto next = [&]() { if (k >= tok.size()) throw std::runtime_error("truncated instance"); return tok[k++]; };
++    LogdetData D;
++    D.p = (int)next(); D.d = (int)next(); D.eps = next();
++    D.sigma2.resize(D.p); D.cost.resize(D.p); D.a.assign(D.p, std::vector<double>(D.d));
++    for (int i = 0; i < D.p; ++i) {
++        D.cost[i] = next(); D.sigma2[i] = next();
++        for (int r = 0; r < D.d; ++r) D.a[i][r] = next();
++    }
++    return D;
++}
++
++inline double logdet_of(const LogdetData& D, const std::vector<Index>& set) {
++    const int d = D.d;
++    std::vector<double> M((size_t)d * d, 0.0), L((size_t)d * d, 0.0);
++    for (int r = 0; r < d; ++r) M[(size_t)r * d + r] = D.eps;
++    for (Index i : set) {
++        const double w = 1.0 / D.sigma2[i];
++        for (int r = 0; r < d; ++r) for (int c = 0; c < d; ++c) M[(size_t)r * d + c] += w * D.a[i][r] * D.a[i][c];
++    }
++    double ld = 0.0;
++    for (int i = 0; i < d; ++i) for (int j = 0; j <= i; ++j) {
++        double s = M[(size_t)i * d + j];
++        for (int t = 0; t < j; ++t) s -= L[(size_t)i * d + t] * L[(size_t)j * d + t];
++        if (i == j) { if (s <= 0) throw std::runtime_error("not PD"); L[(size_t)i * d + i] = std::sqrt(s); ld += std::log(L[(size_t)i * d + i]); }
++        else L[(size_t)i * d + j] = s / L[(size_t)j * d + j];
++    }
++    return 2.0 * ld;
++}
++
++struct LogdetCache {
++    double cur_val;
++    std::vector<double> Ninv;   // M(S)^{-1}, d x d row-major
++    std::vector<double> q;      // LOGDETQ only: q_i = a_i^T M(S)^{-1} a_i
++};
++
++// Sherman-Morrison: M += w w^T with w = a_i / sigma_i; returns g = M_old^{-1} w and 1/(1 + w^T g).
++inline double sm_update(const LogdetData& D, std::vector<double>& N, Index i, std::vector<double>& g) {
++    const int d = D.d;
++    const double invSig = 1.0 / std::sqrt(D.sigma2[i]);
++    std::vector<double> w(d);
++    for (int r = 0; r < d; ++r) w[r] = D.a[i][r] * invSig;
++    g.assign(d, 0.0);
++    for (int r = 0; r < d; ++r) { double s = 0.0; for (int c = 0; c < d; ++c) s += N[(size_t)r * d + c] * w[c]; g[r] = s; }
++    double wg = 0.0; for (int r = 0; r < d; ++r) wg += w[r] * g[r];
++    const double invDen = 1.0 / (1.0 + wg);
++    for (int r = 0; r < d; ++r) for (int c = 0; c < d; ++c) N[(size_t)r * d + c] -= g[r] * g[c] * invDen;
++    return invDen;
++}
++
++struct LOGDETFunction : SubmodFunction<double, LogdetCache> {
++    LogdetData D;
++    explicit LOGDETFunction(LogdetData&& data)
++        : SubmodFunction(data.p, data.d * std::log(data.eps)), D(std::move(data)) {
++        std::vector<Index> all(max_index);
++        for (Index i = 0; i < max_index; ++i) all[i] = i;
++        max_val_ub = logdet_of(D, all);           // monotone: f(N) bounds every design
++    }
++    double operator()(const std::vector<Index>& set) const override { return logdet_of(D, set); }
++    [[nodiscard]] LogdetCache init_cache() const override {
++        LogdetCache c{.cur_val = empty_set_val, .Ninv = std::vector<double>((size_t)D.d * D.d, 0.0), .q = {}};
++        for (int r = 0; r < D.d; ++r) c.Ninv[(size_t)r * D.d + r] = 1.0 / D.eps;
++        return c;
++    }
++    void init_cache(LogdetCache& c) const override { c = init_cache(); }
++    void update_cache(LogdetCache& c, Index i, double add_val) const override {
++        c.cur_val += add_val;
++        std::vector<double> g;
++        sm_update(D, c.Ninv, i, g);
++    }
++    [[nodiscard]] double eval_margin(const LogdetCache& c, const std::vector<Index>&, Index i) const override {
++        const int d = D.d;
++        double q = 0.0;
++        for (int r = 0; r < d; ++r) { double s = 0.0; for (int k = 0; k < d; ++k) s += c.Ninv[(size_t)r * d + k] * D.a[i][k]; q += D.a[i][r] * s; }
++        return std::log1p(std::max(q, 0.0) / D.sigma2[i]);
++    }
++};
++
++struct LOGDETQFunction : LOGDETFunction {
++    explicit LOGDETQFunction(LogdetData&& data) : LOGDETFunction(std::move(data)) {}
++    [[nodiscard]] LogdetCache init_cache() const override {
++        LogdetCache c = LOGDETFunction::init_cache();
++        c.q.resize(D.p);
++        for (int i = 0; i < D.p; ++i) { double s = 0.0; for (double v : D.a[i]) s += v * v; c.q[i] = s / D.eps; }
++        return c;
++    }
++    void init_cache(LogdetCache& c) const override { c = init_cache(); }
++    void update_cache(LogdetCache& c, Index i, double add_val) const override {
++        c.cur_val += add_val;
++        std::vector<double> g;
++        const double invDen = sm_update(D, c.Ninv, i, g);
++        for (int j = 0; j < D.p; ++j) {           // q_j -= (a_j^T g)^2 / (1 + w^T g): O(d) per item
++            double ag = 0.0; for (int r = 0; r < D.d; ++r) ag += D.a[j][r] * g[r];
++            c.q[j] -= ag * ag * invDen;
++        }
++    }
++    [[nodiscard]] double eval_margin(const LogdetCache& c, const std::vector<Index>&, Index i) const override {
++        return std::log1p(std::max(c.q[i], 0.0) / D.sigma2[i]);
++    }
++};
